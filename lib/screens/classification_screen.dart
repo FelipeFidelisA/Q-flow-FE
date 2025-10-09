@@ -61,7 +61,7 @@ class _ClassificationScreenState extends State<ClassificationScreen> {
         symptoms: 'Triagem realizada',
       );
 
-      context.read<QueueProvider>().addPatient(patient);
+      context.read<QueueProvider>().addToAttendanceQueue(patient);
 
       Navigator.pushReplacement(
         context,

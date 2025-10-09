@@ -2,18 +2,25 @@ import 'package:flutter/foundation.dart';
 import '../models/patient.dart';
 
 class QueueProvider with ChangeNotifier {
-  final List<Patient> _queue = [];
+  final List<Patient> _triageQueue = [];
+  final List<Patient> _attendanceQueue = [];
 
-  List<Patient> get queue => List.unmodifiable(_queue);
+  List<Patient> get triageQueue => List.unmodifiable(_triageQueue);
+  List<Patient> get attendanceQueue => List.unmodifiable(_attendanceQueue);
 
-  void addPatient(Patient patient) {
-    _queue.add(patient);
-    _sortQueue();
+  void addToTriageQueue(Patient patient) {
+    _triageQueue.add(patient);
     notifyListeners();
   }
 
-  void _sortQueue() {
-    _queue.sort((a, b) {
+  void addToAttendanceQueue(Patient patient) {
+    _attendanceQueue.add(patient);
+    _sortAttendanceQueue();
+    notifyListeners();
+  }
+
+  void _sortAttendanceQueue() {
+    _attendanceQueue.sort((a, b) {
       if (a.priority != b.priority) {
         return b.priority.compareTo(a.priority);
       }
@@ -21,8 +28,19 @@ class QueueProvider with ChangeNotifier {
     });
   }
 
-  void removePatient(String id) {
-    _queue.removeWhere((patient) => patient.id == id);
+  Patient? callNextFromTriage() {
+    if (_triageQueue.isNotEmpty) {
+      Patient patient = _triageQueue.removeAt(0);
+      notifyListeners();
+      return patient;
+    }
+    return null;
+  }
+
+  void removeFromAttendance(String id) {
+    _attendanceQueue.removeWhere((patient) => patient.id == id);
     notifyListeners();
   }
+
+
 }

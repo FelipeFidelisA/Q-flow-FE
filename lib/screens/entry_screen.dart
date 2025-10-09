@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
-import 'triage_screen.dart';
+import 'package:provider/provider.dart';
+import '../models/patient.dart';
+import '../providers/queue_provider.dart';
+import 'triage_queue_screen.dart';
 
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key});
@@ -99,12 +102,21 @@ class _EntryScreenState extends State<EntryScreen> {
               child: ElevatedButton(
                 onPressed: () {
                   if (_nameController.text.isNotEmpty) {
-                    Navigator.push(
+                    final patient = Patient(
+                      id: DateTime.now().millisecondsSinceEpoch.toString(),
+                      name: _nameController.text,
+                      arrivalTime: DateTime.now(),
+                      priority: 1,
+                      symptoms: 'Aguardando triagem',
+                    );
+                    
+                    context.read<QueueProvider>().addToTriageQueue(patient);
+                    _nameController.clear();
+                    
+                    Navigator.pushReplacement(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => TriageScreen(
-                          patientName: _nameController.text,
-                        ),
+                        builder: (context) => TriageQueueScreen(),
                       ),
                     );
                   }
@@ -119,7 +131,7 @@ class _EntryScreenState extends State<EntryScreen> {
                   elevation: 3,
                 ),
                 child: const Text(
-                  'INICIAR TRIAGEM',
+                  'ADICIONAR À TRIAGEM',
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,

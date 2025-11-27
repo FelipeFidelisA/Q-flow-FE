@@ -1,339 +1,331 @@
 import 'package:flutter/material.dart';
+import '../services/api_service.dart';
 import 'classification_screen.dart';
 
 class TriageScreen extends StatefulWidget {
   final String patientName;
+  final String patientId;
 
-  const TriageScreen({super.key, required this.patientName});
+  const TriageScreen({
+    super.key,
+    required this.patientName,
+    required this.patientId,
+  });
 
   @override
   State<TriageScreen> createState() => _TriageScreenState();
 }
 
 class _TriageScreenState extends State<TriageScreen> {
-  int _currentQuestion = 0;
-  int _priority = 1;
-  final _ageController = TextEditingController();
-  final _systolicController = TextEditingController();
-  final _diastolicController = TextEditingController();
+  final _apiService = ApiService();
+  // Prioridade local não mais usada (backend decide); mantida apenas se futura lógica extra for adicionada.
+  bool _submitting = false;
+  bool _loadingQuestions = true;
+  String? _error;
+  List<Map<String, dynamic>> _questions = [];
+  final Map<String, dynamic> _formValues = {};
+  // Controllers vitais
+  final _oxygenController = TextEditingController(text: '95');
+  final _systolicController = TextEditingController(text: '120');
+  final _diastolicController = TextEditingController(text: '80');
+  final _heartRateController = TextEditingController(text: '75');
+  final _respiratoryRateController = TextEditingController(text: '16');
+  final _temperatureController = TextEditingController(text: '37');
 
-  final List<Map<String, dynamic>> _questions = [
-    {
-      'question': 'Idade do paciente:',
-      'type': 'input',
-      'inputType': 'age'
-    },
-    {
-      'question': 'Pressão arterial (sistólica/diastólica):',
-      'type': 'input',
-      'inputType': 'pressure'
-    },
-    {
-      'question': 'Histórico médico:',
-      'type': 'buttons',
-      'answers': [
-        {'text': 'Diabetes + Cardiopatia', 'priority': 4},
-        {'text': 'Apenas Diabetes', 'priority': 3},
-        {'text': 'Apenas Cardiopatia', 'priority': 3},
-        {'text': 'Nenhuma doença', 'priority': 1},
-      ]
-    },
-    {
-      'question': 'Sintomas principais:',
-      'type': 'buttons',
-      'answers': [
-        {'text': 'Dor no peito intensa', 'priority': 5},
-        {'text': 'Falta de ar severa', 'priority': 5},
-        {'text': 'Dor moderada', 'priority': 3},
-        {'text': 'Sintomas leves', 'priority': 2},
-      ]
-    },
-  ];
-
-  void _answerQuestion(int priority) {
-    if (priority > _priority) {
-      _priority = priority;
-    }
-    _nextQuestion();
+  @override
+  void initState() {
+    super.initState();
+    _loadQuestions();
   }
 
-  void _nextQuestion() {
-    if (_currentQuestion < _questions.length - 1) {
+  Future<void> _loadQuestions() async {
+    setState(() {
+      _loadingQuestions = true;
+      _error = null;
+    });
+    try {
+      final list = await _apiService.getTriageFormQuestions();
+      // Inicializa valores booleanos false
+      for (final q in list) {
+        if (q['type'] == 'boolean') {
+          _formValues[q['key']] = false;
+        }
+      }
       setState(() {
-        _currentQuestion++;
+        _questions = list;
+        _loadingQuestions = false;
       });
-    } else {
-      _finishTriage();
+    } catch (e) {
+      setState(() {
+        _loadingQuestions = false;
+        _error = 'Erro ao carregar perguntas: $e';
+      });
     }
   }
 
-  int _calculateAgePriority(int age) {
-    if (age < 1) return 4;
-    if (age <= 15) return 3;
-    if (age <= 64) return 2;
-    return 3;
-  }
+  // Remove lógica de perguntas estáticas; perguntas vem do backend.
 
-  int _calculatePressurePriority(int systolic, int diastolic) {
-    if (systolic > 180 || diastolic > 110) return 5;
-    if (systolic >= 140 || diastolic >= 90) return 3;
-    if (systolic < 90 || diastolic < 60) return 4;
-    return 1;
-  }
-
-  void _handleInputSubmit() {
-    if (_questions[_currentQuestion]['inputType'] == 'age') {
-      int age = int.tryParse(_ageController.text) ?? 0;
-      if (age > 0) {
-        int priority = _calculateAgePriority(age);
-        if (priority > _priority) _priority = priority;
-        _nextQuestion();
-      }
-    } else if (_questions[_currentQuestion]['inputType'] == 'pressure') {
-      int systolic = int.tryParse(_systolicController.text) ?? 0;
-      int diastolic = int.tryParse(_diastolicController.text) ?? 0;
-      if (systolic > 0 && diastolic > 0) {
-        int priority = _calculatePressurePriority(systolic, diastolic);
-        if (priority > _priority) _priority = priority;
-        _nextQuestion();
-      }
-    }
-  }
-
-  void _finishTriage() {
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => ClassificationScreen(
-          patientName: widget.patientName,
-          suggestedPriority: _priority,
+  void _submit() async {
+    setState(() => _submitting = true);
+    final body = <String, dynamic>{
+      ..._formValues,
+      'oxygenSaturation': double.tryParse(_oxygenController.text) ?? 95.0,
+      'systolicPressure': int.tryParse(_systolicController.text) ?? 120,
+      'diastolicPressure': int.tryParse(_diastolicController.text) ?? 80,
+      'heartRate': int.tryParse(_heartRateController.text) ?? 75,
+      'respiratoryRate': int.tryParse(_respiratoryRateController.text) ?? 16,
+      'temperature': double.tryParse(_temperatureController.text) ?? 37.0,
+    };
+    try {
+      final suggested = await _apiService.submitTriageForm(
+        patientId: int.parse(widget.patientId),
+        formData: body,
+      );
+      setState(() => _submitting = false);
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ClassificationScreen(
+            patientName: widget.patientName,
+            patientId: widget.patientId,
+            suggestedPriority: _mapColorToInt(suggested),
+            apiSuggestedPriority: suggested,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      print('🔴 Erro ao submeter triagem: $e');
+      setState(() => _submitting = false);
+      if (!mounted) return;
+      
+      String errorMessage = 'Falha ao enviar triagem: $e';
+      
+      // Tratamento específico para 403
+      if (e.toString().contains('403') || e.toString().contains('Forbidden')) {
+        errorMessage = 'Acesso negado. Verifique se:\n'
+            '• Você tem permissão para realizar triagem\n'
+            '• O paciente pertence ao seu tenant\n'
+            '• Seu token de autenticação é válido';
+      } else if (e.toString().contains('401') || e.toString().contains('Unauthorized')) {
+        errorMessage = 'Sessão expirada. Faça login novamente.';
+      } else if (e.toString().contains('404')) {
+        errorMessage = 'Endpoint de triagem não encontrado no servidor.';
+      }
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
   }
+
+  int _mapColorToInt(String code) {
+    switch (code.toUpperCase()) {
+      case 'RED':
+        return 5;
+      case 'ORANGE':
+        return 4;
+      case 'YELLOW':
+        return 3;
+      case 'GREEN':
+        return 2;
+      case 'BLUE':
+      default:
+        return 1;
+    }
+  }
+
+  // Funções antigas de cálculo local removidas (backend retorna prioridade Manchester)
+
+  // Remove lógica antiga de navegação por perguntas sequenciais.
 
   @override
   Widget build(BuildContext context) {
-    final question = _questions[_currentQuestion];
-
     return Scaffold(
       appBar: AppBar(
         title: Text('Triagem - ${widget.patientName}'),
         backgroundColor: const Color(0xFF87CEEB),
         foregroundColor: Colors.white,
       ),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          padding: const EdgeInsets.all(60.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFFB2FFFF).withOpacity(0.3),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  LinearProgressIndicator(
-                    value: (_currentQuestion + 1) / _questions.length,
-                    backgroundColor: Colors.grey.shade300,
-                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF4682B4)),
-                    minHeight: 12,
+      body: _loadingQuestions
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 64),
+                      const SizedBox(height: 16),
+                      Text(_error!, style: const TextStyle(color: Colors.red)),
+                      const SizedBox(height: 24),
+                      ElevatedButton(
+                        onPressed: _loadQuestions,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF4682B4),
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Tentar novamente'),
+                      )
+                    ],
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Pergunta ${_currentQuestion + 1} de ${_questions.length}',
-                    style: const TextStyle(fontSize: 24, color: Colors.grey, fontWeight: FontWeight.w500),
+                )
+              : Center(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 1100),
+                    padding: const EdgeInsets.all(40),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFB2FFFF).withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Column(
+                            children: [
+                              Icon(Icons.medical_information, size: 72, color: Color(0xFF4682B4)),
+                              SizedBox(height: 12),
+                              Text(
+                                'FORMULÁRIO DE TRIAGEM',
+                                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+                        Expanded(
+                          child: ListView(
+                            children: [
+                              _buildVitalsSection(),
+                              const SizedBox(height: 24),
+                              _buildBooleanSection(),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 70,
+                          child: ElevatedButton(
+                            onPressed: _submitting ? null : _submit,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF4682B4),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            child: _submitting
+                                ? const CircularProgressIndicator(color: Colors.white)
+                                : const Text(
+                                    'ENVIAR TRIAGEM',
+                                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 60),
-            Container(
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.grey.withOpacity(0.1),
-                    spreadRadius: 2,
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
-              child: Text(
-                question['question'],
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
                 ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: 48),
-            Expanded(
-              child: question['type'] == 'input'
-                  ? _buildInputWidget(question)
-                  : _buildButtonsWidget(question),
-            ),
-            ],
+    );
+  }
+
+  Widget _buildVitalsSection() {
+    return Container(
+          padding: const EdgeInsets.all(40),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.grey.withOpacity(0.1),
+            blurRadius: 8,
+            spreadRadius: 2,
           ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Sinais Vitais', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: [
+                  _vitalField('Sat. O2 (%)', _oxygenController),
+                  _vitalField('PA Sistólica (mmHg)', _systolicController),
+                  _vitalField('PA Diastólica (mmHg)', _diastolicController),
+                  _vitalField('FC (bpm)', _heartRateController),
+                  _vitalField('FR (rpm)', _respiratoryRateController),
+                  _vitalField('Temp (°C)', _temperatureController),
+                ],
+              ),
+            ],
+      ),
+    );
+  }
+
+  Widget _vitalField(String label, TextEditingController controller) {
+    return SizedBox(
+      width: 300,
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        style: const TextStyle(fontSize: 22),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          filled: true,
+          fillColor: Colors.white,
         ),
       ),
     );
   }
 
-  Widget _buildInputWidget(Map<String, dynamic> question) {
-    if (question['inputType'] == 'age') {
-      return Column(
-        children: [
-          TextField(
-            controller: _ageController,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(fontSize: 24),
-            decoration: InputDecoration(
-              labelText: 'Digite a idade em anos',
-              labelStyle: const TextStyle(fontSize: 20),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              prefixIcon: const Icon(Icons.cake, size: 32),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.all(24),
-            ),
-          ),
-          const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            height: 70,
-            child: ElevatedButton(
-              onPressed: _handleInputSubmit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4682B4),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: const Text(
-                'PRÓXIMA',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-              ),
-            ),
+  Widget _buildBooleanSection() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.grey.withOpacity(0.1),
+            blurRadius: 8,
+            spreadRadius: 2,
           ),
         ],
-      );
-    } else {
-      return Column(
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _systolicController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(fontSize: 24),
-                  decoration: InputDecoration(
-                    labelText: 'Sistólica',
-                    labelStyle: const TextStyle(fontSize: 18),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.all(20),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              const Text('/', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: TextField(
-                  controller: _diastolicController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(fontSize: 24),
-                  decoration: InputDecoration(
-                    labelText: 'Diastólica',
-                    labelStyle: const TextStyle(fontSize: 18),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.all(20),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'Ex: 120/80 mmHg',
-            style: TextStyle(fontSize: 18, color: Colors.grey),
-          ),
-          const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            height: 70,
-            child: ElevatedButton(
-              onPressed: _handleInputSubmit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4682B4),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: const Text(
-                'PRÓXIMA',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
+          const Text('Critérios Clínicos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          ..._questions.where((q) => q['type'] == 'boolean').map((q) {
+            final key = q['key'];
+            return SwitchListTile(
+              title: Text(q['label'] ?? key),
+              subtitle: q['description'] != null ? Text(q['description']) : null,
+              value: _formValues[key] ?? false,
+              activeColor: const Color(0xFF4682B4),
+              onChanged: (val) {
+                setState(() {
+                  _formValues[key] = val;
+                });
+              },
+            );
+          }).toList(),
         ],
-      );
-    }
-  }
-
-  Widget _buildButtonsWidget(Map<String, dynamic> question) {
-    return ListView(
-      children: question['answers'].map<Widget>((answer) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16.0),
-          child: SizedBox(
-            width: double.infinity,
-            height: 70,
-            child: ElevatedButton(
-              onPressed: () => _answerQuestion(answer['priority']),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4682B4),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.all(20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                elevation: 3,
-              ),
-              child: Text(
-                answer['text'],
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        );
-      }).toList(),
+      ),
     );
   }
+
+  // Remove widgets antigos.
 }

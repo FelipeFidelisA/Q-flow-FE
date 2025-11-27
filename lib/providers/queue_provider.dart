@@ -37,10 +37,23 @@ class QueueProvider with ChangeNotifier {
     return null;
   }
 
+  void removeFromTriageQueue(Patient patient) {
+    _triageQueue.removeWhere((p) => p.id == patient.id);
+    notifyListeners();
+  }
+
   void removeFromAttendance(String id) {
     _attendanceQueue.removeWhere((patient) => patient.id == id);
     notifyListeners();
   }
 
+  void clearAttendanceQueue() {
+    _attendanceQueue.clear();
+    notifyListeners();
+  }
 
+  void clearTriageQueue() {
+    _triageQueue.clear();
+    notifyListeners();
+  }
 }
